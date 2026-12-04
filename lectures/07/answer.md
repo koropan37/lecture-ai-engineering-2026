@@ -173,18 +173,86 @@ Bedrock response: {"output": {"message": {"content": [{"text": "申し訳あり�
 <!-- 発展2 まで進んだら書きます。plan やログは、必要な部分を貼り付けてかまいません（アカウント ID・メールアドレスは伏せます。plan は STEP 3 の手順 5 のコマンドの結果から貼ります）。 -->
 
 - 2-1 判断の基準（Green を出す前に決めたもの）：
+     エラー：0件
+     回答が正しいこと
+     応答時間が２倍以下
+     3 件未満なら呼び出しを追加する
 - 2-1 Green の変更：
+     model_id = "us.amazon.nova-micro-v1:0"
 - 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
+     エイリアス化：Plan: 3 to add, 3 to change, 2 to destroy.
+     カナリア：Plan: 0 to add, 2 to change, 0 to destroy.
+     切り替え：Plan: 0 to add, 1 to change, 0 to destroy.
+     切り戻し：Plan: 0 to add, 1 to change, 0 to destroy.
 - 2-1 カナリアの結果（バージョンごとの回数、ログで見た違い）：
-- 2-1 切り替えたか、切り戻したか、その理由：
-- 2-1 切り戻しにかかった時間：
-- 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
-- 2-2 使った AI と、指示（貼り付け）：
-- 2-2 ① デプロイの報告と、自分の判断：
-- 2-2 ② カナリアの状況の報告と、自分の判断：
-- 2-2 ③ 切り替えの報告と、自分の判断：
-- 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
+     25 1
+      5 2
+     2026-12-04T13:41:08.225000+00:00 2026/12/04/[2]0713effb1a3b4992a3d6dbcb4ae2833e Using model: us.amazon.nova-micro-v1:0
+     2026-12-04T13:41:08.580000+00:00 2026/12/04/[2]0713effb1a3b4992a3d6dbcb4ae2833e
+     "inputTokens": 1, "outputTokens": 32, "totalTokens": 33
+     2026-12-04T13:41:08.598000+00:00 2026/12/04/[2]0713effb1a3b4992a3d6dbcb4ae2833e REPORT RequestId: 29a12265-fba0-498c-8357-056a0be48936  Duration: 372.70 ms   Billed Duration: 373 ms Memory Size: 128 MB     Max Memory Used: 92 MB
 
+     2026-12-04T13:41:09.460000+00:00 2026/12/04/[1]a0c27e3417e447ed9c84d7c5943e45b3 Using model: us.amazon.nova-lite-v1:0
+     2026-12-04T13:41:10.059000+00:00 2026/12/04/[1]a0c27e3417e447ed9c84d7c5943e45b3
+     "inputTokens": 1, "outputTokens": 52, "totalTokens": 53
+     2026-12-04T13:41:10.060000+00:00 2026/12/04/[1]a0c27e3417e447ed9c84d7c5943e45b3 REPORT RequestId: b6953ec7-a46d-48b6-885d-51c4814ae03b  Duration: 600.23 ms   Billed Duration: 601 ms Memory Size: 128 MB     Max Memory Used: 92 MB
+
+- 2-1 切り替えたか、切り戻したか、その理由：
+     切り戻した
+     理由：応答時間とトークン量にあまり差がないことから、上位モデルである以前のものを採用した方が正しい回答が得られると考えている
+- 2-1 切り戻しにかかった時間：
+     plan : real    0m11.506s
+            user    0m2.812s 
+            sys     0m0.461s
+     apply : real    0m7.903s
+             user    0m1.846s
+             sys     0m0.291s
+- 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
+     aws_lambda_alias.live will be updated in-place
+     ~ resource "aws_lambda_alias" "live" 
+     ~ function_version = "2" -> "1"
+     Plan: 0 to add, 1 to change, 0 to destroy.
+
+     1 に揃えた
+     理由：1のモデルの方が性能が要と判断しているため
+- 2-2 使った AI と、指示（貼り付け）：
+     AI：Gemini CLI
+     simplechat の Lambda を、エイリアス live の重み付けで Blue/Green に切り替える作業を手伝ってください。
+作業するディレクトリは simplechat/terraform です。手順は lectures/07/problem.md の「2-1」と同じです。
+
+Green の変更：：index.py の maxTokens を 16 にする
+判断の基準：エラーが 0 件、応答時間が Blue の 2 倍を超えない、回答が途中で切れない（ログの stopReason が max_tokens でない）
+
+次のルールを必ず守ってください。
+- 次の 3 か所では作業を止めて報告し、私が「承認」と書くまで先に進まない
+  1. Green を出す terraform apply の前（plan の結果を報告する）
+  2. カナリアの確認のあと（バージョンごとの回数・エラー・応答時間を表にし、切り替えか切り戻しかを、理由とともに提案する）
+  3. 切り替え（または切り戻し）の terraform apply の前
+- terraform apply には、私が承認した plan のファイルだけを渡す。-auto-approve は使わない
+- terraform destroy、terraform state のコマンド、force-unlock、AWS の設定の変更はしない
+- 変更してよいファイルは terraform.tfvars と、Green の変更に必要なファイルだけ
+- アカウント ID・メールアドレス・トークンを報告に書かない
+- 分からないこと、想定と違うことがあれば、推測で進めずに止めて質問する
+
+- 2-2 ① デプロイの報告と、自分の判断：
+     1. 実行先の確認
+     2. 変更したファイル
+     3. terraform plan の結果
+     4. 念のための確認事項
+     アカウントIDなどの記載はなく、plan の件数や変更ファイルに問題はなさそうと判断し続行。
+- 2-2 ② カナリアの状況の報告と、自分の判断：
+     1. バージョンごとの計測結果
+     2. 判断基準との照合
+     3. 提案：切り戻し（Rollback）
+     バージョンごとの件数とエラーの数、応答時間の比較を載せた上で回答の途切れから切り戻しを提案された。
+     問題はないと判断し、続行。
+- 2-2 ③ 切り替えの報告と、自分の判断：
+     1. 変更したファイル
+     2. terraform plan の結果
+     切り戻しに必要な操作を行っており問題はないと判断。
+- 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
+     カナリアでバージョン3の件数が1の時に切り戻しの提案をしてきた。
+     何件以上で再度呼び出すと書いていない私のプロンプトにも問題はあるが、自律的に呼び出しを再度行い十分な件数が出たのちに報告して欲しかった。
 ## 片付け
 
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
@@ -192,8 +260,14 @@ Bedrock response: {"output": {"message": {"content": [{"text": "申し訳あり�
 
 - 片付けの状況：済
 - `terraform destroy` の最後の行：
+     Plan: 0 to add, 0 to change, 37 to destroy.
+     Destroy complete! Resources: 37 destroyed.
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
-     シークレットの削除：
+     Versions: 57 件を削除しました。
+     DeleteMarkers: 38 件を削除しました。
+     バケット simplechat-tfstate-...-us-east-1 を削除しました。
+
+シークレットの削除：
      aws secretsmanager delete-secret --secret-id simplechat/gemini-api-key --force-delete-without-recovery
      {
      "ARN": "arn:aws:secretsmanager:us-east-1:852117853917:secret:simplechat/gemini-api-key-2YncKU",
