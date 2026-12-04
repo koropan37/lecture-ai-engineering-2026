@@ -73,31 +73,100 @@ Bedrock response: {"output": {"message": {"content": [{"text": "申し訳あり�
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
-- 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
+- どこまで進んだか：基礎 
+- やったこと：別ブラウザでのログイン、間違ったメールアドレスからのログイン試行
+- 基礎の記録：
+     動作
+          Using model: us.amazon.nova-lite-v1:0
+          "inputTokens": 9, "outputTokens": 64, "totalTokens": 73
+          実行時間 : 約3秒
+     公開範囲
+          別ブラウザでも問題なくアドレスとパスワードで、ログイン可能、間違ったアドレス、パスワードはエラー
+     表の役割
+          ・画面の配信（CloudFront）
+          ・画面ファイルの保存（S3）
+          ・利用者の認証（Cognito）
+          ・API の入口（API Gateway）
+          ・アプリの処理（Lambda）
+          ・回答の生成（Bedrock）
+          ・ログ（CloudWatch Logs）
+     月額料金
+          利用者50人が1日30回の質問を30日間毎日すると仮定した場合、
+          50 x 30 x 30 = 45000
+          45000 x (0.06 x 9 + 0.24 x 64) = $0.7155
+          約 107 円(1ドル＝150円)
+
 - AI ツールを使った箇所と、自分で確かめた範囲：
+     試算の計算をAIで行い、ログインの試行や公開範囲の確認は自分で行った
 - 気づき・疑問：
+     AWS コンソールの使い方が難しい。必要な情報の確認方法などをAIに聞きながら確かめた。特に認証周りの確認に手間取った。
 
 ### 実装 の記録
 
 <!-- 実装まで進んだら書きます。 -->
 
 - 変更したところと理由：
+     1. チャット画面の表示を白背景に黒文字から、黒背景の白文字に変更。
+          理由は黒背景・白文字に慣れていてみやすいと思っているから。
+     2. 日本語入力の際に Enter ですぐに質問が送信されないように変更。
+          漢字変換の Enter でも質問が投稿されてしまっていたため使いづらかったから。
 - plan の差分（最後の行と、変わるリソース）：
+     Plan: 2 to add, 1 to change, 2 to destroy.
+     aws_s3_object.frontend["assets/index-Bf5bGsSO.css"] will be created
+     aws_s3_object.frontend["assets/index-Dh7HOnsx.js"] will be created
+     aws_s3_object.frontend["assets/index-CcxwEGk7.css"] will be destroyed
+     aws_s3_object.frontend["assets/index-Y9S7VBKr.js"] will be destroyed
+     aws_s3_object.index_html will be updated in-place
+
 - 変更の前後の結果（同じ質問での違い）：
+     変更点はfrontend 領域のため、質問での違いはない。
+     画面の表示は自分の好みになって満足である。
 - 戻し方と、戻した結果：
+     変更を加える前であれば、git の差分を見ればよく、
+     git diff simplechat/frontend/src/　で違いを確認できる。
+     もしコミットした場合はgit revert <コミットID> で戻すか、AIなどで色の変更を行えば戻すことは可能である。
+     Plan: 2 to add, 1 to change, 2 to destroy.
 
 ### 発展1 の記録
 
 <!-- 発展1 まで進んだら書きます。API キーは書きません。 -->
 
 - 接続先と、使ったモデル：
+     gemini API への接続
+     モデル：gemini-3.5-flash-lite
 - API の仕様（認証・リクエストとレスポンスの形）：
+     • 認証：ヘッダー x-goog-api-key に Gemini API キーを設定
+     • リクエスト（JSON）:
+          会話履歴は contents 配列で渡し、各要素を {"role": "user" | "model", "parts": [{"text": "..."}]} の形にする（画面との conversationHistory は assistant のまま維持し、Gemini
+          送信時のみ assistant → model に変換）。
+          生成パラメータは generationConfig（maxOutputTokens: 512, temperature: 0.7, topP: 0.9）で指定。
+     • レスポンス（JSON）:
+          回答本文：candidates[0].content.parts 内の text（思考パートがある場合は除外して連結）
+          トークン数：usageMetadata（promptTokenCount / candidatesTokenCount / totalTokenCount）
+          その他：modelVersion（実際に使われたモデル）、candidates[0].finishReason
+
 - API キーの渡し方：
+     AWS Secrets Manager に保存
+     data "aws_secretsmanager_secret" でシークレットの ARN のみ参照
+     Lambda の実行ロールに、このシークレット ARN のみを対象とした secretsmanager:GetSecretValue 権限を付与。
+     Lambda には環境変数 GEMINI_API_KEY_SECRET_ARN として ARN のみ を渡す
+     実行時に boto3.client...  でキーを取得し、毎回呼び出さないようグローバル変数にキャッシュ
+     Plan: 1 to add, 1 to change, 0 to destroy.
+     aws_iam_role_policy.chat_lambda_secrets will be created
+     aws_lambda_function.chat will be updated in-place
+
 - 観測した失敗と、その原因・修正の根拠：
+     403 の権限不足エラーの発生
+     原因:ローカルでの開発に変えたため、GEMINI＿API_KEYが .env にはあったものの、環境変数にはなかったため、 curl, aws コマンドで読み取ることができずに失敗
+     環境変数に設定したところ、成功した
+
 - 動作の結果（Lambda のログなど）：
+     Using model: gemini-3.5-flash-lite
+     Gemini response: { ...
+     "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 11, "totalTokenCount": 131, "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 120}], "serviceTier": "standard"}, "modelVersion": "gemini-3.5-flash-lite", "responseId": "vx8Sa6KpG9Xc0_gP-OvusQg"}
+
 - 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
+     Plan: 0 to add, 1 to change, 1 to destroy.
 
 ### 発展2 の記録
 
@@ -121,6 +190,13 @@ Bedrock response: {"output": {"message": {"content": [{"text": "申し訳あり�
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
+- 片付けの状況：済
 - `terraform destroy` の最後の行：
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+     シークレットの削除：
+     aws secretsmanager delete-secret --secret-id simplechat/gemini-api-key --force-delete-without-recovery
+     {
+     "ARN": "arn:aws:secretsmanager:us-east-1:852117853917:secret:simplechat/gemini-api-key-2YncKU",
+     "Name": "simplechat/gemini-api-key",
+     "DeletionDate": "2026-12-04T02:37:07.595000+00:00"
+     }
